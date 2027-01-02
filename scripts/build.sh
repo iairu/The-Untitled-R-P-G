@@ -1,11 +1,27 @@
 #!/usr/bin/env bash
 # Builds the browser game into dist/.
+#   scripts/build.sh          the game
+#   scripts/build.sh trial    the trial of a more detailed look on WebGPU, into dist-trial/, out
+#                             of a finished dist/ and the pictures scripts/sculpt/ has made
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+if [ "${1:-}" = trial ]; then
+  [ -f dist/game_bg.wasm ] || { echo "Build dist/ first."; exit 1; }
+  cargo build -p rpg-app --target wasm32-unknown-unknown --profile web --locked \
+    --no-default-features --features rich --target-dir target/rich
+  rm -rf dist-trial && cp -r dist dist-trial
+  cp -r web/trial dist-trial/ && cp "${SCULPTED:?the folder scripts/sculpt/make.py wrote to}"/* dist-trial/trial/
+  wasm-bindgen --target web --no-typescript --remove-name-section --out-name new --out-dir dist-trial \
+    target/rich/wasm32-unknown-unknown/web/rpg_app.wasm
+  # The page picks one of the two games, and brings what belongs to the trial.
+  python3 scripts/sculpt/page.py dist-trial
+  exit
+fi
+
 cargo build -p rpg-app --target wasm32-unknown-unknown --profile web --locked
 rm -rf dist && mkdir dist
-cp -r web/. dist/
+cp -r web/. dist/ && rm -r dist/trial
 wasm-bindgen --target web --no-typescript --remove-name-section --out-name game --out-dir dist \
   target/wasm32-unknown-unknown/web/rpg_app.wasm
 

@@ -23,6 +23,8 @@ mod places;
 mod props;
 mod recipes;
 mod ripples;
+#[cfg(feature = "rich")]
+mod sculpt;
 mod sky;
 mod stage;
 mod tower;
@@ -56,8 +58,8 @@ fn run() {
         Some(save) => Rules::from_save(save),
         None => Rules::new(2026),
     };
-    App::new()
-        .insert_resource(Game { rules, events: vec![], left_over: 0.0, slow: 0.0 })
+    let mut app = App::new();
+    app.insert_resource(Game { rules, events: vec![], left_over: 0.0, slow: 0.0 })
         .insert_resource(ClearColor(Color::srgb_u8(168, 190, 200)))
         .add_plugins(DefaultPlugins.set(WindowPlugin {
             primary_window: Some(Window {
@@ -93,8 +95,10 @@ fn run() {
         ))
         .add_systems(PreUpdate, advance)
         .add_systems(Update, rest_eyes)
-        .add_systems(Last, tell_page)
-        .run();
+        .add_systems(Last, tell_page);
+    #[cfg(feature = "rich")]
+    app.add_plugins(sculpt::SculptPlugin);
+    app.run();
 }
 
 fn advance(mut time: ResMut<Time<Virtual>>, mut game: ResMut<Game>, mut look: ResMut<Look>) {

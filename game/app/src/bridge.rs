@@ -31,6 +31,11 @@ pub struct Bridge {
     /// What one sees through the gateways: the number of the place each leads to, width
     /// and pixels.
     pub gates: Vec<(usize, u32, Vec<u8>)>,
+    /// The sculpted things of the trial, and whether they are shown.
+    #[cfg(feature = "rich")]
+    pub sculpted: Vec<crate::sculpt::Raw>,
+    #[cfg(feature = "rich")]
+    pub detailed: bool,
     /// Where the 3D camera looks: around, and down.
     pub turn: (f32, f32),
     /// How much further away the camera stands than usual, less one.
@@ -149,6 +154,28 @@ pub fn add_gate(place: usize, wide: u32, pixels: Vec<u8>) {
     if wide > 0 && !pixels.is_empty() && pixels.len().is_multiple_of(wide as usize * 4) {
         with(|b| b.gates.push((place, wide, pixels)));
     }
+}
+
+/// One sculpted thing: its mesh and its three pictures, as plain pixels.
+#[cfg(feature = "rich")]
+#[wasm_bindgen]
+pub fn add_sculpted(
+    name: String,
+    mesh: Vec<u8>,
+    wide: u32,
+    paint: Vec<u8>,
+    relief: Vec<u8>,
+    small: u32,
+    stuff: Vec<u8>,
+) {
+    let pictures = [(wide, paint), (wide, relief), (small, stuff)];
+    with(|b| b.sculpted.push(crate::sculpt::Raw { name, mesh, pictures }));
+}
+
+#[cfg(feature = "rich")]
+#[wasm_bindgen]
+pub fn set_detailed(on: bool) {
+    with(|b| b.detailed = on);
 }
 
 /// How far the camera stands away: 1 is the usual distance.

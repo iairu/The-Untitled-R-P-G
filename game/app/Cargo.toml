@@ -7,6 +7,11 @@ edition.workspace = true
 crate-type = ["cdylib"]
 
 [features]
+default = ["webgl"]
+# The browser's older way to the graphics card, for every device.
+webgl = ["bevy/webgl2"]
+# The trial of a more detailed look. It needs WebGPU.
+rich = ["bevy/webgpu", "bevy/bevy_post_process"]
 # Writes every painted shape to the console, for `scripts/models.py`.
 measure = []
 
@@ -20,7 +25,7 @@ wasm-bindgen = "=0.2.132"
 [dependencies.bevy]
 version = "0.20"
 default-features = false
-features = ["std", "async_executor", "bevy_log", "bevy_pbr", "bevy_winit", "web", "webgl2", "png"]
+features = ["std", "async_executor", "bevy_log", "bevy_pbr", "bevy_winit", "web", "png"]
 
 [lints.clippy]
 # Bevy passes everything a system needs as arguments.

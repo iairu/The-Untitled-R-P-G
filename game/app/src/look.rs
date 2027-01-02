@@ -199,7 +199,7 @@ pub const MEADOW_LIGHT: Light =
 pub struct Paint {
     pub masks: Handle<Image>,
     strokes: Handle<Image>,
-    dabs: Handle<Image>,
+    pub dabs: Handle<Image>,
     pub by_name: HashMap<&'static str, Handle<BlobMaterial>>,
     /// What the place around the player is painted with.
     place: Vec<Handle<BlobMaterial>>,
@@ -316,8 +316,10 @@ fn with_smaller(mut image: Image) -> Image {
     let (mut w, mut h) = (image.width() as usize, image.height() as usize);
     let mut data = image.data.take().unwrap_or_default();
     let mut from = 0;
-    const SMALLER: u32 = 4;
-    for _ in 0..SMALLER {
+    // The finely painted things of the trial need more steps than the small paintings.
+    let smaller = if cfg!(feature = "rich") && w.min(h) >= 512 { 8 } else { 4 };
+    let smaller = smaller.min(w.min(h).max(1).ilog2());
+    for _ in 0..smaller {
         let next = data.len();
         for y in 0..h / 2 {
             for x in 0..w / 2 {
@@ -330,7 +332,7 @@ fn with_smaller(mut image: Image) -> Image {
         (from, w, h) = (next, w / 2, h / 2);
     }
     image.data = Some(data);
-    image.texture_descriptor.mip_level_count = SMALLER + 1;
+    image.texture_descriptor.mip_level_count = smaller + 1;
     image
 }
 

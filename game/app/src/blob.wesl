@@ -550,7 +550,7 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
         var b = 0.5;
         var gleam = 0.0;
         if in.world_position.y < -0.3 {
-            let fine = log2(max(max(length(dpdx(uv)), length(dpdy(uv))) * 900.0, 1.0));
+            let fine = log2(max(dot_size * 900.0, 1.0));
             a = textureSampleLevel(masks, masks_sampler, uv * vec2(2.2, 5.0) + vec2(run, run * 0.4), fine).b;
             b = textureSampleLevel(masks, masks_sampler, uv * vec2(2.6, 6.1) - vec2(run * 0.7, 0.3), fine).b;
             gleam = 1.0 - smoothstep(0.0, 0.05, abs(a - b));

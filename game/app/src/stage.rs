@@ -68,18 +68,17 @@ pub struct StagePlugin;
 
 impl Plugin for StagePlugin {
     fn build(&self, app: &mut App) {
-        app.insert_resource(DirectionalLightShadowMap { size: 2048 })
-            .insert_resource(GlobalAmbientLight {
-                color: Color::srgb(0.75, 0.82, 1.0),
-                brightness: 650.0,
-                ..default()
-            })
-            .add_systems(PreStartup, mix_paint)
-            .add_systems(Startup, build)
-            .add_systems(
-                PostUpdate,
-                (fold, aim_camera, flicker).before(TransformSystems::Propagate),
-            );
+        app.insert_resource(DirectionalLightShadowMap {
+            size: if cfg!(feature = "rich") { 4096 } else { 2048 },
+        })
+        .insert_resource(GlobalAmbientLight {
+            color: Color::srgb(0.75, 0.82, 1.0),
+            brightness: 650.0,
+            ..default()
+        })
+        .add_systems(PreStartup, mix_paint)
+        .add_systems(Startup, build)
+        .add_systems(PostUpdate, (fold, aim_camera, flicker).before(TransformSystems::Propagate));
     }
 }
 
