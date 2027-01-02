@@ -589,7 +589,9 @@ fn aim_camera(
     }
     let day = Light::of(land);
     let light_now = if game.rules.is_night() { day.by_night() } else { day };
-    // Changing this repaints every material, so small steps are left out.
+    // Changing this repaints every material, so small steps are left out. In 3D nothing asks how
+    // far away the camera is, and walls push it about whenever it turns.
+    let away = if look.deep < 0.5 { away } else { look.away };
     if look.light != light_now || (look.away - away).abs() > 0.05 {
         let now = Look { light: light_now, away, ..*look };
         look.set_if_neq(now);
