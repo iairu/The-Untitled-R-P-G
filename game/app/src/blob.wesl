@@ -45,6 +45,8 @@ struct Blob {
     sun: vec4<f32>,
     // xyz: where the player stands, w: how much of a strong red is kept (1 is all).
     walker: vec4<f32>,
+    // x: 1 for ground with real grass, stones and earth on it, 2 for real leaves.
+    @if(RICH) fine: vec4<f32>,
 };
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(100) var<uniform> blob: Blob;
@@ -53,6 +55,8 @@ struct Blob {
 @group(constants::MATERIAL_BIND_GROUP) @binding(103) var gradients: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(104) var strokes: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(105) var dabs: texture_2d<f32>;
+@if(RICH) @group(constants::MATERIAL_BIND_GROUP) @binding(106) var tiles: texture_2d_array<f32>;
+@if(RICH) @group(constants::MATERIAL_BIND_GROUP) @binding(107) var tiles_sampler: sampler;
 
 // Blend modes as in a paint program. They work on greys and on colours.
 fn blend(mode: i32, a: vec3<f32>, b: vec3<f32>) -> vec3<f32> {
@@ -150,7 +154,8 @@ fn light_on(pbr: PbrInput, tone: f32) -> f32 {
 
 // The ground is laid down in three coats of strokes as long as a person. Each has the one
 // colour the map has under its middle, so paths and meadows end in bristles, not in a blur.
-fn strokes_over(map: vec3<f32>, at: vec2<f32>, uv: vec2<f32>, flat: f32) -> vec3<f32> {
+// `coats` is how many of them are wanted.
+fn strokes_over(map: vec3<f32>, at: vec2<f32>, uv: vec2<f32>, flat: f32, coats: i32) -> vec3<f32> {
     let ux = dpdx(uv);
     let uy = dpdy(uv);
     // Strokes that are only a few dots wide would flicker.
@@ -163,7 +168,7 @@ fn strokes_over(map: vec3<f32>, at: vec2<f32>, uv: vec2<f32>, flat: f32) -> vec3
     // From the top coat down, for as long as something below still shows.
     var color = vec3(0.0);
     var open = 1.0;
-    for (var i = 2; i >= 0 && open > 0.03; i--) {
+    for (var i = 2; i > 2 - coats && open > 0.03; i--) {
         let turn = turns[i];
         let along = vec2(cos(turn), sin(turn));
         let across = vec2(-along.y, along.x);
@@ -189,6 +194,71 @@ fn strokes_over(map: vec3<f32>, at: vec2<f32>, uv: vec2<f32>, flat: f32) -> vec3
         open -= here;
     }
     return color + map * open;
+}
+
+@if(RICH)
+struct Fine {
+    // What the painting's colour is multiplied with, and how high the dot lies in its tile.
+    ink: vec4<f32>,
+    // Which way it faces, and in w how much stone it is.
+    n: vec4<f32>,
+};
+
+// Real ground on the painted one: grass, trodden earth, paving and dug soil, each from its own
+// tile. Where two of them meet, whatever stands higher wins, so stones stick out of the grass.
+// Everything lies flat on the world, and costs two looks a tile, two more for grass.
+@if(RICH)
+fn fine_ground(at: vec3<f32>, uv: vec2<f32>, n0: vec3<f32>, sight: vec3<f32>) -> Fine {
+    // How many metres each tile covers, and how deep it is.
+    let wide = array<f32, 4>(3.2, 2.6, 2.8, 2.6);
+    let deep = array<f32, 4>(0.07, 0.02, 0.05, 0.05);
+    let ax = dpdx(at.xz);
+    let ay = dpdy(at.xz);
+    // Beyond its edge the painting goes on as in a mirror. Edges fray a little.
+    let fray = (textureSampleLevel(masks, masks_sampler, at.xz * 0.31, 0.0).b - 0.5) * 0.012;
+    let sheet = 1.0 - abs(1.0 - abs(uv + fray));
+    let found = textureSampleLevel(tiles, tiles_sampler, sheet, 10, 0.0).rgb;
+    let share = vec4(max(1.0 - found.r - found.g - found.b, 0.0), found);
+    // Grass takes one of eight places in its tile from spot to spot, so it never repeats.
+    let spot = textureSampleLevel(masks, masks_sampler, at.xz * 0.017, 0.0).r * 9.0;
+    let step_in = smoothstep(0.3, 0.7, fract(spot));
+    let lean = sight.xz / max(-sight.y, 0.3);
+    var ink = vec3(0.0);
+    var slope = vec2(0.0);
+    var high = 0.0;
+    var whole = 0.0;
+    var stone = 0.0;
+    for (var i = 0; i < 4; i++) {
+        if share[i] < 0.02 { continue; }
+        for (var k = 0; k < 2; k++) {
+            var part = share[i];
+            var here = at.xz / wide[i];
+            if i == 0 {
+                part *= select(1.0 - step_in, step_in, k == 1);
+                here += sin((floor(spot) + f32(k)) * vec2(127.1, 311.7)) * 3.7;
+            } else if k == 1 { break; }
+            if part < 0.02 { continue; }
+            let dx = ax / wide[i];
+            let dy = ay / wide[i];
+            // What lies deeper moves less when one walks past it.
+            let first = textureSampleGrad(tiles, tiles_sampler, here, i + 5, dx, dy).b;
+            here += lean * (0.7 - first) * deep[i] / wide[i];
+            let relief = textureSampleGrad(tiles, tiles_sampler, here, i + 5, dx, dy).rgb;
+            let paint = textureSampleGrad(tiles, tiles_sampler, here, i, dx, dy).rgb * 2.0;
+            let weight = part * part * (0.06 + relief.b * relief.b);
+            ink += paint * weight;
+            slope += (relief.rg * 2.0 - 1.0) * weight;
+            high += relief.b * weight;
+            stone += select(0.0, weight, i == 2);
+            whole += weight;
+        }
+    }
+    var out: Fine;
+    whole = max(whole, 1e-5);
+    let s = slope / whole;
+    out.ink = vec4(ink, high) / whole;
+    out.n = vec4(normalize(n0 + vec3(s.x, 0.0, s.y) * 1.15), stone / whole);
+    return out;
 }
 
 // Hatching as in the drawings: every line runs the same way and wavers a little, none
@@ -417,6 +487,8 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
     var streak = 0.5;
     var cover = 1.0;
     var light_here = 0.0;
+    // How far out a leaf lies.
+    var depth = 1.0;
 @if(VERTEX_COLORS) {
     kind = in.color.z;
     let dab = textureSample(dabs, masks_sampler, in.uv_b);
@@ -428,6 +500,7 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
         if dab.r < 0.2 { discard; }
         cover = smoothstep(0.2, 0.7, dab.r);
         streak = dab.g;
+        depth = dab.b;
     }
 }
     let flat = blob.look.z;
@@ -445,7 +518,12 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
     if is_picture {
         painted_map = textureSampleBias(pbr_bindings::base_color_texture, pbr_bindings::base_color_sampler, in.uv, view.mip_bias).rgb;
     }
-    if is_picture { painted_map = strokes_over(painted_map, in.world_position.xz, in.uv, flat); }
+    // Under the real ground one faint coat of strokes is enough.
+    var fine_here = 0.0;
+@if(RICH) {
+    fine_here = select(0.0, 1.0, blob.fine.x > 0.5 && blob.fine.x < 1.5 && in.world_position.y > -0.35) * (1.0 - flat);
+}
+    if is_picture { painted_map = mix(strokes_over(painted_map, in.world_position.xz, in.uv, flat, select(3, 1, fine_here > 0.5)), painted_map, 0.45 * fine_here); }
 
     var uv = in.uv;
     var up = 1.0 - in.uv.y;
@@ -543,6 +621,21 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
     if blob.town.x > 0.5 { life = 1.0; }
     if is_picture {
         color = painted_map;
+@if(RICH) {
+        if fine_here > 0.0 {
+            let sight = normalize(in.world_position.xyz - view.world_position);
+            let n0 = normalize(in.world_normal);
+            let it = fine_ground(in.world_position.xyz, in.uv, n0, sight);
+            let to_sun = lights.directional_lights[0].direction_to_light.xyz;
+            // Sunlight comes in low, so every blade and stone has a bright and a dark side.
+            let sunny = (max(dot(it.n.xyz, to_sun), 0.0) + 0.22) / (max(dot(n0, to_sun), 0.0) + 0.22);
+            let skyish = 0.68 + 0.38 * it.n.y / max(n0.y, 0.3);
+            color *= it.ink.rgb * mix(skyish, clamp(sunny, 0.3, 1.9), 0.25 + 0.6 * open) * (0.84 + 0.45 * it.ink.a);
+            // Worn stone gleams a little where one looks towards the sun.
+            let half = normalize(to_sun - sight);
+            color += it.n.w * open * 0.30 * pow(max(dot(it.n.xyz, half), 0.0), 24.0) * vec3(1.0, 0.9, 0.7);
+        }
+}
         // Where the ground is sunk the map shows water: pale strokes of light run over it.
         let deep = smoothstep(-0.35, -0.6, in.world_position.y) * (1.0 - flat);
         let run = globals.time * (0.010 + 0.010 * blob.more.w);
@@ -550,7 +643,7 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
         var b = 0.5;
         var gleam = 0.0;
         if in.world_position.y < -0.3 {
-            let fine = log2(max(max(length(dpdx(uv)), length(dpdy(uv))) * 900.0, 1.0));
+            let fine = log2(max(dot_size * 900.0, 1.0));
             a = textureSampleLevel(masks, masks_sampler, uv * vec2(2.2, 5.0) + vec2(run, run * 0.4), fine).b;
             b = textureSampleLevel(masks, masks_sampler, uv * vec2(2.6, 6.1) - vec2(run * 0.7, 0.3), fine).b;
             gleam = 1.0 - smoothstep(0.0, 0.05, abs(a - b));
@@ -576,6 +669,25 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
 }
         color = mix(color, min(color * 1.25 + 0.10, vec3(1.0)), gleam * deep * 0.6);
     }
+@if(RICH) {
+@if(VERTEX_COLORS) {
+    if blob.fine.x > 1.5 && light_here <= 0.0 {
+        if kind < 0.5 {
+            // The heart of a crown, seen between its leaves: more leaves, and darker ones.
+            let p = in.world_position.xyz * 0.5;
+            let m = abs(in.world_normal);
+            var on = p.xz;
+            if m.x > m.y && m.x > m.z { on = p.zy; } else if m.z > m.y { on = p.xy; }
+            let paint = textureSample(tiles, tiles_sampler, on, 4).rgb * 2.0;
+            color *= 0.62 * paint;
+        } else {
+            // Every leaf has its own green, and those further in lie in the shade of the rest.
+            color *= mix(vec3(0.40, 0.44, 0.52), vec3(1.10, 1.08, 0.98), smoothstep(0.1, 0.9, depth));
+            color *= mix(vec3(0.90, 1.0, 0.94), vec3(1.14, 1.04, 0.80), smoothstep(0.45, 0.85, streak));
+        }
+    }
+}
+}
     color = max(mix(vec3(grey(color)), color, life), vec3(0.0));
     // Overlay: a purer version of the colour over itself, in soft pools of light.
     let pure = clamp(mix(vec3(grey(color)), color, 1.9), vec3(0.0), vec3(1.0));
@@ -591,7 +703,7 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
         wet = ink(painted, smoothstep(0.47, 0.53, p.wide), stroke_dot) * (1.0 - 0.85 * smoothstep(0.012, 0.04, stroke_dot));
     }
     let dye = select(mix(vec3(0.25), gradient(0.3), 0.75), painted_map * 0.8 + 0.1, is_picture);
-    color = mix(color, blend(1, color, dye), clamp(wet * blob.brush.y * blob.map.z * quiet_ink * select(1.0, 0.5, is_picture), 0.0, 1.0));
+    color = mix(color, blend(1, color, dye), clamp(wet * blob.brush.y * blob.map.z * quiet_ink * select(1.0, 0.5, is_picture) * (1.0 - 0.7 * fine_here), 0.0, 1.0));
     // Shade is multiplied with cold blue, sunbeams are dodged in with gold.
     color = mix(blend(1, color, blob.shade.rgb), color, open);
     let beam = select(1.0, 0.35, blob.town.x > 0.5);

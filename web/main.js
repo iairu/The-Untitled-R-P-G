@@ -22,6 +22,7 @@ let view = null;
 let mapOpen = false;
 /// The size of the game file, filled in by the build.
 const GAME_SIZE = Number("__GAME_SIZE__");
+const GAME_FILE = "game_bg.wasm";
 /// Every drawing of the interface, filled in by the build.
 const DRAWINGS = [__DRAWINGS__];
 let loaded = false;
@@ -877,7 +878,9 @@ async function pixels(src) {
 }
 
 async function boot() {
-  if (!document.createElement("canvas").getContext("webgl2")) {
+  // WebGPU needs neither this nor the shaders made ready below.
+  const newer = Boolean(game.add_sculpted);
+  if (!newer && !document.createElement("canvas").getContext("webgl2")) {
     throw new Error("This browser has no WebGL 2, which the game needs to draw.");
   }
   // One bar for everything: the drawings and letters of every screen, so none of
@@ -899,7 +902,7 @@ async function boot() {
   const creeping = setInterval(show, 300);
   await places.first(place(), DRAWINGS);
   const download = async (cache) => {
-    const answer = await fetch(new URL("game_bg.wasm", import.meta.url), { cache });
+    const answer = await fetch(new URL(GAME_FILE, import.meta.url), { cache });
     if (!answer.ok) throw new Error("The game could not be downloaded.");
     let bytes = 0;
     const passing = answer.body.pipeThrough(new TransformStream({
@@ -919,7 +922,7 @@ async function boot() {
     // A browser whose own store is full breaks off. Then it goes without that store.
     download("default").catch(() => download("no-store")),
     ...["400 1rem Gaegu", "700 1rem Gaegu", "700 1rem 'Gaegu as drawn'"].map((f) => document.fonts.load(f)),
-    warmUp($("#game"), (done, all) => tell("shaders", done / all)).catch((e) => console.warn("shaders:", e)).then(() => tell("shaders", 1)),
+    (newer ? Promise.resolve() : warmUp($("#game"), (done, all) => tell("shaders", done / all))).catch((e) => console.warn("shaders:", e)).then(() => tell("shaders", 1)),
     ...pictures.map((d) => places.fetched(d).then(() => tell("drawings", ++drawn / pictures.length))),
   ]);
   clearInterval(creeping);

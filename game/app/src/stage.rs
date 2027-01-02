@@ -68,18 +68,17 @@ pub struct StagePlugin;
 
 impl Plugin for StagePlugin {
     fn build(&self, app: &mut App) {
-        app.insert_resource(DirectionalLightShadowMap { size: 2048 })
-            .insert_resource(GlobalAmbientLight {
-                color: Color::srgb(0.75, 0.82, 1.0),
-                brightness: 650.0,
-                ..default()
-            })
-            .add_systems(PreStartup, mix_paint)
-            .add_systems(Startup, build)
-            .add_systems(
-                PostUpdate,
-                (fold, aim_camera, flicker).before(TransformSystems::Propagate),
-            );
+        app.insert_resource(DirectionalLightShadowMap {
+            size: if cfg!(feature = "rich") { 4096 } else { 2048 },
+        })
+        .insert_resource(GlobalAmbientLight {
+            color: Color::srgb(0.75, 0.82, 1.0),
+            brightness: 650.0,
+            ..default()
+        })
+        .add_systems(PreStartup, mix_paint)
+        .add_systems(Startup, build)
+        .add_systems(PostUpdate, (fold, aim_camera, flicker).before(TransformSystems::Propagate));
     }
 }
 
@@ -590,7 +589,9 @@ fn aim_camera(
     }
     let day = Light::of(land);
     let light_now = if game.rules.is_night() { day.by_night() } else { day };
-    // Changing this repaints every material, so small steps are left out.
+    // Changing this repaints every material, so small steps are left out. In 3D nothing asks how
+    // far away the camera is, and walls push it about whenever it turns.
+    let away = if look.deep < 0.5 { away } else { look.away };
     if look.light != light_now || (look.away - away).abs() > 0.05 {
         let now = Look { light: light_now, away, ..*look };
         look.set_if_neq(now);

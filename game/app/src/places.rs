@@ -34,6 +34,14 @@ pub const BOARD: usize = 16;
 #[derive(Component)]
 pub struct Built;
 
+/// The simple wood of a tree, and the tree it belongs to: its size, if it is one of the round
+/// ones. The trial puts sculpted trunks in their place.
+#[derive(Component)]
+pub struct Wood;
+#[derive(Component)]
+#[cfg_attr(not(feature = "rich"), expect(dead_code))]
+pub struct Tree(pub f32);
+
 /// What everything is put together from.
 #[derive(Resource)]
 pub struct Shapes {
@@ -196,6 +204,7 @@ fn foot(
         |a: Vec3, b: Vec3, thick: f32| {
             let turn = Quat::from_rotation_arc(Vec3::Y, (b - a).normalize_or(Vec3::Y));
             p.spawn((
+                Wood,
                 Mesh3d(shapes.trunk.clone()),
                 MeshMaterial3d(paint.get("trunk")),
                 Transform::from_translation((a + b) / 2.0)
@@ -383,6 +392,10 @@ pub fn raise(
         if border {
             root.insert(Border);
         }
+        let sculptable = kind % 4 == 0 && !last && !wet;
+        if sculptable {
+            root.insert(Tree(size));
+        }
         // Palms and bare trees show most of their trunk.
         let tall = [1.0, 0.8, 1.15, 1.45][kind as usize % 4];
         let slim = [1.0, 0.9, 0.7, 0.6][kind as usize % 4];
@@ -391,12 +404,15 @@ pub fn raise(
                 let to = land.mid - at;
                 foot(p, (&shapes, &paint, &ripples), (n, size, slim), wet, to.x.atan2(to.y));
             }
-            p.spawn((
+            let mut trunk = p.spawn((
                 Mesh3d(shapes.trunk.clone()),
                 MeshMaterial3d(paint.get("trunk")),
                 Transform::from_xyz(0.0, 0.8 * size * tall, 0.0)
                     .with_scale(Vec3::new(slim, tall, slim) * size),
             ));
+            if sculptable {
+                trunk.insert(Wood);
+            }
             p.spawn((
                 Grows,
                 Mesh3d(shapes.crowns[kind as usize % 4].clone()),

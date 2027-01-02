@@ -164,12 +164,14 @@ fn soft(x: f32, begins: f32, ease: f32) -> f32 {
 fn change(
     mut turn: Local<u32>,
     thinner: Res<Thinner>,
-    eye: Single<&GlobalTransform, With<Camera3d>>,
+    game: Res<crate::Game>,
     look: Res<Look>,
     mut all: Query<(Entity, &GlobalTransform, &mut Mesh3d, &mut Wears)>,
 ) {
     *turn = (*turn + 1) % TURNS;
-    let eye = eye.translation();
+    // Measured from the player: the camera swings around them, and turning it must not change
+    // what anything wears.
+    let here = crate::stage::ground(game.rules.body.at);
     let begins = look.blurs_from();
     let deep = usize::from(look.deep_goal > 0.5);
     let plain = Look { ease: 0.0, flat_goal: 0.0, ..*look }.blurs_from();
@@ -180,7 +182,7 @@ fn change(
         }
         let Some((long, shapes)) = thinner.0.get(&wears.shape) else { continue };
         let size = at.affine().matrix3.x_axis.length().max(at.affine().matrix3.y_axis.length());
-        let far = soft(eye.distance(at.translation()), begins, look.ease);
+        let far = soft(USUAL[deep] + here.distance(at.translation()), begins, look.ease);
         // It changes back only a little past the border, or it would go to and fro.
         let level = borders
             .iter()
