@@ -8,6 +8,7 @@ from clay import Thing
 
 TAU = 2 * math.pi
 WOOD, OLD, IRON, STONE = "7c5334", "54372a", "6e7284", "a39a90"
+TONES = ("a39a90", "948b86", "b0a594", "8d8890", "a5958a")
 
 
 def anvil():
@@ -237,6 +238,28 @@ def yard():
     return t
 
 
+def tone(colour, much):
+    return "".join(f"{max(0, min(255, round(int(colour[i:i + 2], 16) * much))):02x}" for i in (0, 2, 4))
+
+
+def tiles(t, mid, wide, long, pitch, rows, turn, colour):
+    """Overlapping tiles on a slope. `mid` is the middle of its lower edge."""
+    n = max(3, round(wide / 0.30))
+    sin, cos = math.sin(pitch), math.cos(pitch)
+    ct, st = math.cos(turn), math.sin(turn)
+    for j in range(rows):
+        up = long * (j + 0.42) / rows
+        for i in range(n):
+            x = ((i + 0.5 + 0.5 * (j % 2)) / n - 0.5) * wide
+            if abs(x) > wide / 2:
+                x = wide / 2 - 0.05
+            y, z = up * cos, up * sin + 0.045
+            k = t.luck.random()
+            col = tone(colour, (1.0, 0.89, 1.09, 0.78, 0.94)[int(k * 5)])
+            t.box((mid[0] + x * ct - y * st, mid[1] + x * st + y * ct, mid[2] + z), (wide / n - 0.01, long / rows * 1.42, 0.042), "tile", col,
+                  turn=(pitch - 0.085 + 0.03 * (k - 0.5), 0.04 * (t.luck.random() - 0.5), turn + 0.03 * (t.luck.random() - 0.5)), bevel=0.014, rough=0.006, cuts=1, grain=1)
+
+
 def house():
     """Three floors: a footing of field stones, limed walls in a frame of old beams, a roof
     of clay tiles. Doors, windows, shutters and the chimney are where they have always been."""
@@ -362,29 +385,12 @@ def house():
         t.box((dx + s * 0.80, f - 0.56, 2.40), (0.10, 1.30, 0.11), "wood", OLD, bevel=0.018, turn=(0.26, 0, 0), cuts=3, rough=0.006)
     t.box((dx, f - 1.14, 2.24), (1.84, 0.13, 0.13), "wood", OLD, bevel=0.02, rough=0.008, cuts=4)
 
-    def tiles(mid, wide, long, pitch, rows, turn, c=roof):
-        """Overlapping tiles on a slope. `mid` is the middle of its lower edge."""
-        n = max(3, round(wide / 0.30))
-        sin, cos = math.sin(pitch), math.cos(pitch)
-        ct, st = math.cos(turn), math.sin(turn)
-        for j in range(rows):
-            up = long * (j + 0.42) / rows
-            for i in range(n):
-                x = ((i + 0.5 + 0.5 * (j % 2)) / n - 0.5) * wide
-                if abs(x) > wide / 2:
-                    x = wide / 2 - 0.05
-                y, z = up * cos, up * sin + 0.045
-                k = t.luck.random()
-                col = (c, "a2402f", "c24c34", "8f3530", "a8583c")[int(k * 5)]
-                t.box((mid[0] + x * ct - y * st, mid[1] + x * st + y * ct, mid[2] + z), (wide / n - 0.01, long / rows * 1.42, 0.042), "tile", col,
-                      turn=(pitch - 0.085 + 0.03 * (k - 0.5), 0.04 * (t.luck.random() - 0.5), turn + 0.03 * (t.luck.random() - 0.5)), bevel=0.014, rough=0.006, cuts=1, grain=1)
-
-    tiles((dx, f - 1.36, 2.22), 1.98, 1.42, 0.26, 4, 0)
+    tiles(t, (dx, f - 1.36, 2.22), 1.98, 1.42, 0.26, 4, 0, roof)
     pitch = math.atan2(2.62, 2.51)
     slope = math.hypot(2.62, 2.66)
     for s, turn in ((-1, 0.0), (1, math.pi)):
         t.box((0, s * 1.30, 7.35 + 1.28), (6.4, slope, 0.10), "wood", OLD, turn=(-s * pitch, 0, 0), bevel=0.02)
-        tiles((0, s * 2.62, 7.32), 6.5, slope + 0.05, pitch, 12, turn)
+        tiles(t, (0, s * 2.62, 7.32), 6.5, slope + 0.05, pitch, 12, turn, roof)
         for i in range(9):
             t.box((-2.9 + 5.8 * i / 8, s * 2.34, 7.50), (0.11, 0.62, 0.13), "wood", OLD, turn=(-s * pitch, 0, 0), bevel=0.015)
         for e in (-1, 1):  # Boards along the gables.

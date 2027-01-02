@@ -139,20 +139,18 @@ fn layer(under: vec3<f32>, channel: i32, value: f32, n: i32) -> vec3<f32> {
     return mix(under, over, filter_with.layers[n].z);
 }
 
-// The background of a conversation: twelve looks around each pixel, in two rings.
+// The sides of a conversation: twelve looks around each pixel, in two rings. Everything from
+// the one who talks to the other stays sharp, all the way up and down.
 fn background(uv: vec2<f32>, sharp: vec3<f32>) -> vec3<f32> {
     let size = vec2<f32>(textureDimensions(picture));
     let shape = vec2(size.x / size.y, 1.0);
-    var near = 9.0;
-    for (var i = 0; i < 2; i++) {
-        let p = filter_with.people[i];
-        let long = (p.zw - p.xy) * shape;
-        let to = (uv - p.xy) * shape;
-        let along = clamp(dot(to, long) / max(dot(long, long), 1e-5), 0.0, 1.0);
-        near = min(near, length(to - long * along));
-    }
+    let a = filter_with.people[0].xz;
+    let b = filter_with.people[1].xz;
+    let left = min(min(a.x, a.y), min(b.x, b.y));
+    let right = max(max(a.x, a.y), max(b.x, b.y));
+    let aside = max(max(left - uv.x, uv.x - right), 0.0) * shape.x;
     let wide = filter_with.soft.y;
-    let much = filter_with.soft.x * smoothstep(wide, wide * 2.4, near);
+    let much = filter_with.soft.x * smoothstep(wide, wide * 2.4, aside);
     if much < 0.02 { return sharp; }
     var sum = sharp;
     for (var i = 0; i < 12; i++) {
@@ -227,7 +225,8 @@ fn pinned(c: vec3<f32>) -> vec3<f32> {
 @fragment
 fn fragment(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
     var light = textureSample(picture, picture_sampler, in.uv);
-    light = vec4(distant(in.uv, light), 1.0);
+    // Whoever talks sees the distance as clearly as what is near.
+    light = vec4(mix(distant(in.uv, light), light.rgb, filter_with.soft.x), 1.0);
     if filter_with.sun.z > 0.0 {
         // As paint does: light on light never burns out.
         light = vec4(1.0 - (1.0 - min(light.rgb, vec3(1.0))) * (1.0 - shafts(in.uv, in.position.xy)), 1.0);

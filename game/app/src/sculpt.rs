@@ -1,6 +1,7 @@
-//! The trial of a more detailed look: the blacksmith's corner of Noonstead with sculpted
-//! models that wear pictures of their own colour and relief. They are made by
-//! `scripts/sculpt/`, and the page hands them over. Only the WebGPU build has them.
+//! The trial of a more detailed look: the blacksmith's corner of Noonstead, and piece by
+//! piece what stands around it, as sculpted models that wear pictures of their own colour
+//! and relief. They are made by `scripts/sculpt/`, and the page hands them over. Only the
+//! WebGPU build has them.
 
 use crate::Game;
 use crate::bridge::with;
@@ -59,8 +60,9 @@ pub struct Raw {
 #[derive(Resource, Default)]
 struct Models {
     all: HashMap<String, (Handle<Mesh>, Handle<SculptMaterial>)>,
-    standing: bool,
-    shown: Option<bool>,
+    /// Where something sculpted stands in place of something simple.
+    standing: Vec<V2>,
+    shown: Option<(bool, usize)>,
 }
 
 /// Everything that belongs to the new look of the corner.
@@ -88,8 +90,19 @@ fn home(at: V2) -> V2 {
     NOONSTEAD.mid + at
 }
 
-/// How many things the page brings.
-const ALL: usize = 9;
+/// The smith's corner appears all at once, when this much of it is here.
+const CORNER: [&str; 9] =
+    ["house", "forge", "anvil", "rack", "yard", "shade", "smith_body", "smith_head", "smith_arm"];
+/// What stands by itself, each with a sheet of its own shade, as in `scripts/sculpt/homes.py`.
+const HOMES: [(&str, V2); 7] = [
+    ("home_w", v2(-10.0, -22.86)),
+    ("tower", v2(0.0, 0.71)),
+    ("home_e", v2(24.0, -14.29)),
+    ("well", v2(-4.0, 8.57)),
+    ("home_e2", v2(24.0, -2.86)),
+    ("home_w2", v2(-24.0, -14.29)),
+    ("home_w3", v2(-24.0, -2.86)),
+];
 
 fn mesh(raw: &[u8]) -> Option<Mesh> {
     let mut at = 0;
@@ -142,7 +155,7 @@ fn take(
     for plain in [&mut relief, &mut stuff] {
         plain.texture_descriptor.format = TextureFormat::Rgba8Unorm;
     }
-    let shade = raw.name == "shade";
+    let shade = raw.name.ends_with("shade");
     let material = materials.add(SculptMaterial {
         base: StandardMaterial {
             base_color_texture: Some(images.add(colours)),
@@ -162,15 +175,29 @@ fn take(
     models.all.insert(raw.name, (meshes.add(shape), material));
 }
 
-fn raise(mut commands: Commands, mut models: ResMut<Models>, game: Res<Game>) {
-    if models.standing || models.all.len() < ALL || game.rules.land().id != NOONSTEAD.id {
+fn raise(mut commands: Commands, mut models: ResMut<Models>) {
+    // Only when something new has come: touching it repaints every material.
+    if !models.is_changed() {
         return;
     }
-    models.standing = true;
+    let Models { all, standing, .. } = &mut *models;
     let wears = |name: &str| {
-        let (mesh, material) = models.all[name].clone();
+        let (mesh, material) = all[name].clone();
         (Mesh3d(mesh), MeshMaterial3d(material), New)
     };
+    for (name, at) in HOMES {
+        let shade = format!("{name}_shade");
+        if standing.contains(&at) || !all.contains_key(name) || !all.contains_key(&shade) {
+            continue;
+        }
+        standing.push(at);
+        commands.spawn((Stands(home(at)), wears(name)));
+        commands.spawn((Stands(home(at)), wears(&shade), NotShadowCaster, NotShadowReceiver));
+    }
+    if standing.contains(&OLD[0]) || !CORNER.iter().all(|n| all.contains_key(*n)) {
+        return;
+    }
+    standing.extend(OLD);
     for (name, at) in [
         ("house", v2(10.0, -22.86)),
         ("forge", v2(6.1, -27.0)),
@@ -224,18 +251,21 @@ fn show(
     roots: Query<(Entity, &Stands), Without<New>>,
     mut seen: Query<&mut Visibility>,
 ) {
-    let wanted = with(|b| b.detailed) && models.standing && look.flat < 0.5;
-    if models.shown == Some(wanted) && fresh.is_empty() {
+    let wanted = with(|b| b.detailed) && look.flat < 0.5;
+    let now = Some((wanted, models.standing.len()));
+    if models.shown == now && fresh.is_empty() {
         return;
     }
-    models.shown = Some(wanted);
+    models.shown = now;
     let mut set = |e: Entity, on: bool| {
         if let Ok(mut v) = seen.get_mut(e) {
             v.set_if_neq(if on { Visibility::Inherited } else { Visibility::Hidden });
         }
     };
     new.iter().for_each(|e| set(e, wanted));
-    for (e, _) in roots.iter().filter(|(_, s)| OLD.iter().any(|o| home(*o).dist(s.0) < 0.06)) {
+    for (e, _) in
+        roots.iter().filter(|(_, s)| models.standing.iter().any(|o| home(*o).dist(s.0) < 0.06))
+    {
         set(e, !wanted);
     }
 }

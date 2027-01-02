@@ -1,6 +1,7 @@
-// The trial of a more detailed look: brings the sculpted things of the blacksmith's corner,
+// The trial of a more detailed look: brings the sculpted things of Noonstead,
 // switches between the old and the new look, and counts pictures a second for both.
-const NAMES = ["house", "forge", "anvil", "rack", "yard", "shade", "smith_body", "smith_head", "smith_arm"];
+const NAMES = ["house", "forge", "anvil", "rack", "yard", "shade", "smith_body", "smith_head", "smith_arm",
+  ...["home_w", "tower", "home_e", "well", "home_e2", "home_w2", "home_w3"].flatMap((n) => [`${n}_shade`, n])];
 const KEY = "silence-trial";
 const SECONDS = 6;
 /// Where one stands for the comparison, in the town's own metres, and where one looks.

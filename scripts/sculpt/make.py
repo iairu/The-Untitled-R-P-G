@@ -1,4 +1,4 @@
-"""Sculpts, paints and bakes the things of smithy.py.
+"""Sculpts, paints and bakes the things of smithy.py and homes.py.
   python make.py <out folder> [names...]         all pictures and meshes
   python make.py --look <picture.png> <name>     only a quick picture, to judge the shape"""
 import math
@@ -12,8 +12,11 @@ from mathutils import Vector
 
 sys.path.insert(0, os.path.dirname(__file__))
 import clay
+import homes
 from people import PEOPLE
 from smithy import THINGS
+
+THINGS = {**THINGS, **homes.THINGS}
 
 
 def fresh():
@@ -148,29 +151,37 @@ def write_mesh(path, rows, faces):
         faces.astype(np.uint32).tofile(f)
 
 
-def shade(folder):
-    """The soft shade around the feet of everything, as a sheet that lies on the ground."""
+def shade(folder, name=None):
+    """The soft shade around the feet of everything in the smith's corner, or of one thing that
+    stands by itself, as a sheet that lies on the ground."""
     from PIL import Image
     from scipy.ndimage import gaussian_filter
 
     fresh()
-    around((), MIDDLE)
+    if name:
+        clay.Thing.fine = False
+        thing = THINGS[name]().whole()
+        reach = [max(abs(v.co[k]) for v in thing.data.vertices if v.co.z < 1.0) * 2 + 2.4 for k in (0, 1)]
+    else:
+        around((), MIDDLE)
+        reach = (WIDE, DEEP)
+    size, out = (256, f"{name}_shade") if name else (512, "shade")
     bpy.ops.mesh.primitive_plane_add(size=1, location=(0, 0, 0.012))
     sheet = bpy.context.object
-    sheet.scale = (WIDE, DEEP, 1)
+    sheet.scale = (*reach, 1)
     bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
     sheet.data.materials.append(clay.material("plain", "808080"))
-    ao = clay.bake(sheet, 512, "ao", 64)[..., 0]
-    y, x = np.mgrid[0:512, 0:512] / 511 * 2 - 1
+    ao = clay.bake(sheet, size, "ao", 64)[..., 0]
+    y, x = np.mgrid[0:size, 0:size] / (size - 1) * 2 - 1
     fade = np.clip((1 - np.maximum(np.abs(x), np.abs(y))) / 0.18, 0, 1)
     ao = 1 - (1 - np.clip(gaussian_filter(ao, 1.2), 0, 1)) * fade
     save = lambda a, n, **k: Image.fromarray((np.clip(a, 0, 1) * 255 + 0.5).astype(np.uint8)).save(os.path.join(folder, n), **k)
-    save(np.stack([ao * 0 + 1] * 3, -1), "shade-paint.webp")
-    save(np.stack([ao * 0 + 0.5, ao * 0 + 0.5, ao], -1), "shade-relief.jpg", quality=92)
-    save(np.ones((64, 64, 3)), "shade-stuff.webp")
+    save(np.stack([ao * 0 + 1] * 3, -1), f"{out}-paint.webp")
+    save(np.stack([ao * 0 + 0.5, ao * 0 + 0.5, ao], -1), f"{out}-relief.jpg", quality=92)
+    save(np.ones((64, 64, 3)), f"{out}-stuff.webp")
     rows, faces = clay.corners(sheet)
     rows[:, 1] += 0.012
-    write_mesh(os.path.join(folder, "shade.mesh"), rows, faces)
+    write_mesh(os.path.join(folder, f"{out}.mesh"), rows, faces)
 
 
 def finish(name, folder):
@@ -230,7 +241,7 @@ def finish(name, folder):
     near = distance_transform_edt(~mask, return_distances=False, return_indices=True)
     worn, shade, packed, relief = (a[near[0], near[1]] for a in (worn, shade, packed, relief))
     save(worn, f"{name}-paint.webp", quality=88, method=6)
-    save(np.stack([relief[..., 0], relief[..., 1], shade], -1), f"{name}-relief.jpg", quality=90, subsampling=0)
+    save(np.stack([relief[..., 0], relief[..., 1], shade], -1), f"{name}-relief.jpg", quality=86, subsampling=0)
     save(packed[::2, ::2, :3], f"{name}-stuff.webp", quality=85, method=6)
     rows, faces = clay.corners(low)
     write_mesh(os.path.join(folder, f"{name}.mesh"), rows, faces)
@@ -244,5 +255,8 @@ if __name__ == "__main__":
         look(args[1], args[2], *(float(x) for x in args[3:5]), **({"zoom": float(args[5])} if len(args) > 5 else {}), **({"aim": [float(x) for x in args[6:9]]} if len(args) > 8 else {}))
     else:
         for name in args[1:]:
-            shade(args[0]) if name == "shade" else finish(name, args[0])
+            if name.endswith("shade"):
+                shade(args[0], name[:-6] or None)
+            else:
+                finish(name, args[0])
     print("took", round(time.time() - began))
