@@ -1,6 +1,6 @@
 // The trial of a more detailed look: brings the sculpted things of Noonstead,
 // switches between the old and the new look, and counts pictures a second for both.
-const NAMES = ["house", "forge", "anvil", "rack", "yard", "shade", "smith_body", "smith_head", "smith_arm",
+const NAMES = ["house", "forge", "anvil", "rack", "yard", "shade", "smith_body", "smith_head", "smith_arm", "trunk",
   ...["home_w", "tower", "home_e", "well", "home_e2", "home_w2", "home_w3"].flatMap((n) => [`${n}_shade`, n])];
 const KEY = "silence-trial";
 const SECONDS = 6;
@@ -39,7 +39,15 @@ async function pixels(src) {
   return [picture.width, new Uint8Array(pen.getImageData(0, 0, picture.width, picture.height).data.buffer)];
 }
 
+/// The tiles of the fine ground, and the leaves. These have no mesh, and some no relief.
+const FLAT = { leaves: false, where: false, grass: true, road: true, cobble: true, soil: true, foliage: true };
+
 async function bring(game) {
+  const none = new Uint8Array();
+  for (const [name, relief] of Object.entries(FLAT)) {
+    const [paint, high] = await Promise.all([pixels(`trial/${name}-paint.webp`), relief ? pixels(`trial/${name}-relief.webp`) : [0, none]]);
+    game.add_sculpted(name, none, paint[0], paint[1], high[1], 0, none);
+  }
   for (const name of NAMES) {
     const at = `trial/${name}`;
     const [mesh, paint, relief, stuff] = await Promise.all([

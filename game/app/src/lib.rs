@@ -11,6 +11,8 @@ mod edges;
 mod face;
 mod far;
 mod filter;
+#[cfg(feature = "rich")]
+mod fine;
 mod fishing;
 mod flame;
 mod garden;
@@ -97,7 +99,7 @@ fn run() {
         .add_systems(Update, rest_eyes)
         .add_systems(Last, tell_page);
     #[cfg(feature = "rich")]
-    app.add_plugins(sculpt::SculptPlugin);
+    app.add_plugins((sculpt::SculptPlugin, fine::FinePlugin));
     app.run();
 }
 

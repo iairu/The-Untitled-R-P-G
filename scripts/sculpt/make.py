@@ -13,10 +13,11 @@ from mathutils import Vector
 sys.path.insert(0, os.path.dirname(__file__))
 import clay
 import homes
+import trees
 from people import PEOPLE
 from smithy import THINGS
 
-THINGS = {**THINGS, **homes.THINGS}
+THINGS = {**THINGS, **homes.THINGS, **trees.THINGS}
 
 
 def fresh():

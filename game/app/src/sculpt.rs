@@ -5,8 +5,10 @@
 
 use crate::Game;
 use crate::bridge::with;
+use crate::fine::Fine;
 use crate::flame::Burns;
 use crate::look::{Look, MEADOW_LIGHT, Paint, sheet, smooth};
+use crate::places::{Tree, Wood};
 use crate::stage::Stands;
 use bevy::asset::{RenderAssetUsages, embedded_asset};
 use bevy::camera::Hdr;
@@ -144,12 +146,17 @@ fn mesh(raw: &[u8]) -> Option<Mesh> {
 /// Takes what the page has read, one thing a frame, so that nothing stands still.
 fn take(
     mut models: ResMut<Models>,
+    mut fine: ResMut<Fine>,
     paint: Res<Paint>,
     mut images: ResMut<Assets<Image>>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<SculptMaterial>>,
 ) {
     let Some(raw) = with(|b| b.sculpted.pop()) else { return };
+    if raw.mesh.is_empty() {
+        fine.add(raw, &mut images);
+        return;
+    }
     let Some(shape) = mesh(&raw.mesh) else { return };
     let [colours, mut relief, mut stuff] = raw.pictures.map(|(wide, pixels)| sheet(wide, pixels));
     for plain in [&mut relief, &mut stuff] {
@@ -270,6 +277,49 @@ fn show(
     }
 }
 
+/// The sculpted trunk of a tree.
+#[derive(Component)]
+struct Bark;
+
+/// Gives every round tree a trunk with bark, roots and limbs, and hides its simple wood.
+fn timber(
+    mut commands: Commands,
+    models: Res<Models>,
+    look: Res<Look>,
+    mut shown: Local<Option<bool>>,
+    bare: Query<(Entity, &Tree, &Stands), Without<Bark>>,
+    trees: Query<&Children, With<Bark>>,
+    kinds: Query<(Has<Wood>, Has<New>)>,
+    mut seen: Query<&mut Visibility>,
+) {
+    let Some((mesh, material)) = models.all.get("trunk") else { return };
+    let wanted = with(|b| b.detailed) && look.flat < 0.5;
+    for (e, tree, at) in &bare {
+        let turn = Quat::from_rotation_y(at.0.x * 2.3 + at.0.y * 1.1);
+        commands.entity(e).insert(Bark).with_child((
+            New,
+            Mesh3d(mesh.clone()),
+            MeshMaterial3d(material.clone()),
+            Transform::from_rotation(turn).with_scale(Vec3::splat(tree.0)),
+        ));
+        // The new ones are looked at in the next frame.
+        *shown = None;
+    }
+    if !bare.is_empty() || *shown == Some(wanted) {
+        return;
+    }
+    *shown = Some(wanted);
+    for child in trees.iter().flatten() {
+        let Ok((wood, new)) = kinds.get(*child) else { continue };
+        if let Ok(mut v) = seen.get_mut(*child)
+            && (wood || new)
+        {
+            let on = if new { wanted } else { !wanted };
+            v.set_if_neq(if on { Visibility::Inherited } else { Visibility::Hidden });
+        }
+    }
+}
+
 /// A blow every second or so: up slowly, down fast, and a short rest on the iron.
 fn work(
     time: Res<Time>,
@@ -354,6 +404,6 @@ impl Plugin for SculptPlugin {
         app.init_resource::<Models>()
             .add_plugins(MaterialPlugin::<SculptMaterial>::default())
             .add_systems(PreUpdate, glow)
-            .add_systems(Update, (take, raise, show, work, follow).chain());
+            .add_systems(Update, (take, raise, show, timber, work, follow).chain());
     }
 }

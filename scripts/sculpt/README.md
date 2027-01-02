@@ -25,6 +25,21 @@ rest of the game follows piece by piece, in the same way.
 6. **Compare.** `SCULPTED=<folder> scripts/build.sh trial` builds `dist-trial/` with both looks and
    a button that counts pictures a second.
 
+## Ground and trees
+
+`ground.py <folder> web/ui/land/01.webp` draws the tiles with numpy alone: grass, road, cobbles,
+dug earth and leaves, blade by blade and stone by stone. Each is a picture of how much lighter or
+darker a dot is (half grey changes nothing) and one of its slope and height. `where-paint.webp`
+says what lies where, read from the town's own painting, so every colour stays the painting's.
+
+The game (`fine.rs`) stacks all tiles into one picture with layers, with smaller copies for afar.
+`blob.wesl` mixes them only where they lie, lets the higher one win at the border, and draws one
+coat of painted strokes instead of three, which pays for most of it. No triangle is added.
+
+Crowns keep their shape: their stroke cards carry leaves instead. `trees.py` sculpts one trunk
+with bark, roots and limbs, and every round tree shares it, turned and sized its own way. Bushes
+carry the same leaves. Another town needs its own `where` picture.
+
 What one thing may cost: a house 40,000 faces and 2048 dots, a person 23,000 faces, a small thing
 1,000 to 15,000. The finished pictures of this corner lie in the project's files under
 `browser-game/trial/`, not in the repository.

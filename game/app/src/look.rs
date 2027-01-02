@@ -48,6 +48,14 @@ pub struct Blob {
     pub strokes: Handle<Image>,
     #[texture(105)]
     pub dabs: Handle<Image>,
+    /// 1 for ground with real grass, stones and earth on it, 2 for real leaves.
+    #[cfg(feature = "rich")]
+    #[uniform(100)]
+    pub fine: Vec4,
+    #[cfg(feature = "rich")]
+    #[texture(106, dimension = "2d_array")]
+    #[sampler(107)]
+    pub tiles: Option<Handle<Image>>,
 }
 
 impl MaterialExtension for Blob {
@@ -57,6 +65,20 @@ impl MaterialExtension for Blob {
 
     fn fragment_shader() -> ShaderRef {
         "embedded://rpg_app/blob.wesl".into()
+    }
+
+    #[cfg(feature = "rich")]
+    fn specialize(
+        _: &bevy::pbr::MaterialExtensionPipeline,
+        descriptor: &mut RenderPipelineDescriptor,
+        _: &bevy::mesh::MeshVertexBufferLayoutRef,
+        _: bevy::pbr::MaterialExtensionKey<Self>,
+    ) -> Result<(), SpecializedMeshPipelineError> {
+        descriptor.vertex.shader_defs.push("RICH".into());
+        if let Some(fragment) = &mut descriptor.fragment {
+            fragment.shader_defs.push("RICH".into());
+        }
+        Ok(())
     }
 }
 
@@ -204,6 +226,9 @@ pub struct Paint {
     /// What the place around the player is painted with.
     place: Vec<Handle<BlobMaterial>>,
     ground: Handle<BlobMaterial>,
+    /// What the leaves of the place are painted with.
+    #[cfg(feature = "rich")]
+    pub crowns: Vec<Handle<BlobMaterial>>,
     /// The paintings of the place: its ground and its sky.
     pub sheets: Vec<Handle<Image>>,
     /// Changes when new materials have to learn how the picture looks now.
@@ -312,7 +337,7 @@ fn picture(png: &[u8]) -> Image {
     with_smaller(image)
 }
 
-fn with_smaller(mut image: Image) -> Image {
+pub fn with_smaller(mut image: Image) -> Image {
     let (mut w, mut h) = (image.width() as usize, image.height() as usize);
     let mut data = image.data.take().unwrap_or_default();
     let mut from = 0;
@@ -420,6 +445,11 @@ impl Paint {
         self.place = (land.drawn.paints.iter().enumerate())
             .map(|(i, (name, _))| materials.add(self.blob(kind(name), at(i), &gradients)))
             .collect();
+        #[cfg(feature = "rich")]
+        {
+            let names = land.drawn.paints.iter().zip(&self.place);
+            self.crowns = names.filter(|(p, _)| p.0 == "crown").map(|(_, h)| h.clone()).collect();
+        }
         self.ground = materials.add(self.blob(&PICTURE, at(rows.len() - 1), &gradients));
         self.fresh = true;
     }
@@ -467,6 +497,10 @@ impl Paint {
             gradients: gradients.clone(),
             strokes: self.strokes.clone(),
             dabs: self.dabs.clone(),
+            #[cfg(feature = "rich")]
+            fine: Vec4::ZERO,
+            #[cfg(feature = "rich")]
+            tiles: None,
         };
         BlobMaterial { base, extension }
     }
