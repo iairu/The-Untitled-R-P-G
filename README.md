@@ -42,6 +42,7 @@ Where to change something:
 - The menu screens: `web/menu.js`, `web/menu.css`; the drawn look of everything else: `web/drawn.css`; all drawings in `web/ui` come from `scripts/interface.py`
 - How few corners each 3D model needs to look the same: `scripts/models.py` measures it, `game/app/data/models.json` keeps it, `game/app/src/detail.rs` uses it, and gives far things fewer strokes
 - Brush strokes cut from Ondrej's art: `scripts/strokes.py` (sheets) and `scripts/dabs.py` (single ones)
+- The trial of a more detailed look on WebGPU, which today's game does not use: `scripts/sculpt` sculpts the blacksmith's corner and takes its pictures, `game/app/src/sculpt.rs` shows it (feature `rich`), `web/trial` compares; built by `scripts/build.sh trial`
 - Colour curves, blurred layers and their gradient maps over the whole picture: `web/debug.js` (debug panel, F2), `game/app/src/filter.rs`
 - Blur masks and how they are drawn: `game/app/src/look.rs`, `game/app/src/blob.wesl`
 

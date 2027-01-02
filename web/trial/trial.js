@@ -4,7 +4,7 @@ const NAMES = ["house", "forge", "anvil", "rack", "yard", "shade", "smith_body",
 const KEY = "silence-trial";
 const SECONDS = 6;
 /// Where one stands for the comparison, in the town's own metres, and where one looks.
-const SPOT = { place: 1, at: { x: 1.7, y: -23.5 } };
+const SPOT = { place: 1, at: { x: 1.7, y: -22.7 } };
 
 const state = JSON.parse(sessionStorage.getItem(KEY) ?? "{}");
 const keep = () => sessionStorage.setItem(KEY, JSON.stringify(state));
@@ -17,6 +17,8 @@ export async function which() {
   return state.old || !card ? "old" : "new";
 }
 
+/// Where the work for the graphics card goes, to see how long it takes.
+let card = null;
 /// The shaders measure a dot's size inside branches, which WebGL never minded. WebGPU has to
 /// be told that this is meant.
 if (globalThis.GPUDevice) {
@@ -24,6 +26,8 @@ if (globalThis.GPUDevice) {
   GPUDevice.prototype.createShaderModule = function (m) {
     return made.call(this, { ...m, code: `diagnostic(off, derivative_uniformity);\n${m.code}` });
   };
+  const sent = GPUQueue.prototype.submit;
+  GPUQueue.prototype.submit = function (work) { card = this; return sent.call(this, work); };
 }
 
 async function pixels(src) {
@@ -44,19 +48,24 @@ async function bring(game) {
   }
 }
 
-/// Pictures a second, counted over some seconds after the view has settled.
+/// Pictures a second, counted over some seconds after the view has settled, and how many
+/// milliseconds the graphics card works on one: a screen hides everything above its own rate.
 async function count() {
   await wait(1500);
+  const works = [];
   const [frames, began] = await new Promise((done) => {
     const began = performance.now();
     let n = 0;
     requestAnimationFrame(function next(now) {
       n++;
+      const t = performance.now();
+      card?.onSubmittedWorkDone().then(() => works.push(performance.now() - t));
       if (now - began > SECONDS * 1000) return done([n, began]);
       requestAnimationFrame(next);
     });
   });
-  return Math.round(frames * 1000 / (performance.now() - began));
+  const middle = works.sort((a, b) => a - b)[works.length >> 1];
+  return `${Math.round(frames * 1000 / (performance.now() - began))} fps${middle === undefined ? "" : `, about ${Math.max(1, Math.round(middle))} ms a picture`}`;
 }
 
 /// `page` can turn the view, hold the detail still and say whether one is playing.
@@ -93,7 +102,7 @@ export async function trial(game, page) {
   };
   const result = () => {
     const { a, b, c } = state.seen ?? {};
-    return [`Old look, WebGL: ${a ?? "–"} fps`, `Old look, WebGPU: ${b ?? "–"} fps`, `New look, WebGPU: ${c ?? "–"} fps`, `(Your screen shows at most ${state.most ?? "?"} a second.)`].join("\n");
+    return [`Old look, WebGL: ${a ?? "–"}`, `Old look, WebGPU: ${b ?? "–"}`, `New look, WebGPU: ${c ?? "–"}`, `(Your screen shows at most ${state.most ?? "?"} a second.)`].join("\n");
   };
   const compare = async () => {
     box.querySelectorAll("button").forEach((b) => { b.hidden = true; });
@@ -101,6 +110,7 @@ export async function trial(game, page) {
     state.seen ??= {};
     if (rich) {
       say("Counting. Please leave the mouse and the keys alone for half a minute.");
+      await brought;
       await go();
       show(false);
       state.seen.b = await count();
@@ -128,7 +138,7 @@ export async function trial(game, page) {
   // Small screens have no room for it beside the main menu, a talk or a loading picture.
   const small = matchMedia("(max-width: 700px), (max-height: 520px)");
   setInterval(() => { box.hidden = small.matches && (!page.playing() || page.busy()); }, 300);
-  if (rich) bring(game).catch((e) => say(`The sculpted things did not arrive: ${e}`));
+  const brought = rich && bring(game).catch((e) => say(`The sculpted things did not arrive: ${e}`));
   if (state.next && !rich) {
     await compare();
   }
